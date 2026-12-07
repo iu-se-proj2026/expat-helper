@@ -56,6 +56,11 @@ The backend generates its OpenAPI document from the Spring controller and DTOs. 
 
 The backend reads database and S3-compatible storage settings from environment variables. Copy `.env.example` to `.env` for local development; Spring itself does not load `.env`, so export its values as shown above when running the backend outside Compose. Before exposing this app beyond a trusted local environment, replace the development credentials, add authentication and authorization, and use managed secrets and encrypted connections. The current schema uses Hibernate `ddl-auto: update` as a development convenience; use versioned migrations for production.
 
+# TODO
+
+* [ ] Authentication
+* [ ] Translation
+
 # Disclaimer
 
 This is just for demonstration. Do not use in production
