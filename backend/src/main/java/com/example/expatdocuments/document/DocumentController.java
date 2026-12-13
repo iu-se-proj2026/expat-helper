@@ -23,66 +23,113 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+/** HTTP endpoints for managing uploaded documents. */
 @Validated
 @RestController
 @RequestMapping("/api/documents")
 @Tag(name = "Documents", description = "Manage uploaded documents and their metadata")
 public class DocumentController {
-  private final DocumentService service;
+    /** Service handling document operations. */
+    private final DocumentService service;
 
-  DocumentController(DocumentService service) {
-    this.service = service;
-  }
+    DocumentController(final DocumentService documentService) {
+        this.service = documentService;
+    }
 
-  @GetMapping
-  @Operation(summary = "List documents", description = "Returns metadata for all saved documents.")
-  public List<DocumentResponse> list() {
-    return service.list();
-  }
+    /**
+      * Lists saved document metadata.
+      *
+      * @implSpec Overrides must preserve the list endpoint's response contract.
+      * @return documents ordered by upload time
+      */
+    @GetMapping
+    @Operation(
+            summary = "List documents",
+            description = "Returns metadata for all saved documents.")
+    public List<DocumentResponse> list() {
+        return service.list();
+    }
 
-  @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-  @Operation(
-      summary = "Upload a document",
-      description =
-          "Uploads a file with a name and optional free-form tags. Repeat the tags field once per tag.")
-  public DocumentResponse upload(
-      @RequestParam("name") @NotBlank @Size(max = 200) String name,
-      @RequestParam(name = "tags", required = false) @Size(max = 20) List<@Size(max = 50) String> tags,
-      @RequestParam("file") MultipartFile file) {
-    return service.upload(name, tags, file);
-  }
+    /**
+      * Uploads a document and its optional tags.
+      *
+      * @implSpec Overrides must preserve the upload endpoint's response contract.
+      * @param name display name for the document
+      * @param tags optional tags to associate with the document
+      * @param file uploaded file content
+      * @return metadata for the newly saved document
+      */
+    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(
+            summary = "Upload a document",
+            description =
+                    "Uploads a file with a name and optional free-form tags. "
+                            + "Repeat the tags field once per tag.")
+    public DocumentResponse upload(
+            @RequestParam("name") @NotBlank @Size(max = 200) final String name,
+            @RequestParam(name = "tags", required = false) @Size(max = 20)
+                    final List<@Size(max = 50) String> tags,
+            @RequestParam("file") final MultipartFile file) {
+        return service.upload(name, tags, file);
+    }
 
-  @PutMapping("/{id}")
-  @Operation(
-      summary = "Update document metadata",
-      description = "Updates a document's name and tags without changing its file.")
-  public DocumentResponse update(
-      @PathVariable UUID id, @Valid @RequestBody DocumentMetadataRequest request) {
-    return service.update(id, request);
-  }
+    /**
+      * Updates a document's name and tags.
+      *
+      * @implSpec Overrides must preserve the metadata update endpoint's response contract.
+      * @param id identifier of the document to update
+      * @param request updated name and tags
+      * @return updated document metadata
+      */
+    @PutMapping("/{id}")
+    @Operation(
+            summary = "Update document metadata",
+            description = "Updates a document's name and tags without changing its file.")
+    public DocumentResponse update(
+            @PathVariable final UUID id,
+            @Valid @RequestBody final DocumentMetadataRequest request) {
+        return service.update(id, request);
+    }
 
-  @GetMapping("/{id}/download")
-  @Operation(
-      summary = "Download a document",
-      description = "Returns the original file with its stored content type and filename.")
-  public ResponseEntity<byte[]> download(@PathVariable UUID id) {
-    DocumentService.DownloadedDocument downloaded = service.download(id);
-    Document document = downloaded.document();
-    return ResponseEntity.ok()
-        .contentType(MediaType.parseMediaType(document.getContentType()))
-        .contentLength(document.getFileSize())
-        .header(
-            HttpHeaders.CONTENT_DISPOSITION,
-            ContentDisposition.attachment().filename(document.getOriginalFilename()).build().toString())
-        .body(downloaded.content());
-  }
+    /**
+      * Downloads the original file content for a document.
+      *
+      * @implSpec Overrides must preserve the file download response contract.
+      * @param id identifier of the document to download
+      * @return file content with its stored content type and filename
+      */
+    @GetMapping("/{id}/download")
+    @Operation(
+            summary = "Download a document",
+            description = "Returns the original file with its stored content type and filename.")
+    public ResponseEntity<byte[]> download(@PathVariable final UUID id) {
+        DocumentService.DownloadedDocument downloaded = service.download(id);
+        Document document = downloaded.document();
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(document.getContentType()))
+                .contentLength(document.getFileSize())
+                .header(
+                        HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment()
+                                .filename(document.getOriginalFilename())
+                                .build()
+                                .toString())
+                .body(downloaded.content());
+    }
 
-  @DeleteMapping("/{id}")
-  @Operation(
-      summary = "Delete a document",
-      description = "Deletes the document metadata and its stored file.")
-  public ResponseEntity<Void> delete(@PathVariable UUID id) {
-    service.delete(id);
-    return ResponseEntity.noContent().build();
-  }
+    /**
+      * Deletes a document and its stored file.
+      *
+      * @implSpec Overrides must preserve the successful deletion response contract.
+      * @param id identifier of the document to delete
+      * @return empty response indicating successful deletion
+      */
+    @DeleteMapping("/{id}")
+    @Operation(
+            summary = "Delete a document",
+            description = "Deletes the document metadata and its stored file.")
+    public ResponseEntity<Void> delete(@PathVariable final UUID id) {
+        service.delete(id);
+        return ResponseEntity.noContent().build();
+    }
 }

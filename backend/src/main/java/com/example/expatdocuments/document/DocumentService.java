@@ -20,116 +20,182 @@ import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
+/** Coordinates document metadata persistence and file storage. */
 @Service
 public class DocumentService {
-  private final DocumentRepository repository;
-  private final S3Client s3Client;
-  private final String bucket;
+    /** Repository used to persist document metadata. */
+    private final DocumentRepository repository;
+    /** Client used to access object storage. */
+    private final S3Client s3Client;
+    /** Bucket containing uploaded documents. */
+    private final String bucket;
 
-  DocumentService(
-      DocumentRepository repository,
-      S3Client s3Client,
-      @Value("${app.storage.bucket}") String bucket) {
-    this.repository = repository;
-    this.s3Client = s3Client;
-    this.bucket = bucket;
-  }
-
-  @Transactional(readOnly = true)
-  public List<DocumentResponse> list() {
-    return repository.findAllByOrderByUploadedAtDesc().stream()
-        .map(DocumentResponse::from)
-        .toList();
-  }
-
-  @Transactional
-  public DocumentResponse upload(String name, List<String> tags, MultipartFile file) {
-    if (file.isEmpty()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a non-empty file");
+    DocumentService(
+            final DocumentRepository documentRepository,
+            final S3Client storageClient,
+            @Value("${app.storage.bucket}") final String storageBucket) {
+        this.repository = documentRepository;
+        this.s3Client = storageClient;
+        this.bucket = storageBucket;
     }
 
-    String originalFilename = file.getOriginalFilename();
-    if (originalFilename == null || originalFilename.isBlank()) {
-      originalFilename = "document";
-    } else {
-      originalFilename = originalFilename.replace('\\', '/');
-      originalFilename = originalFilename.substring(originalFilename.lastIndexOf('/') + 1);
+    /**
+      * Lists saved document metadata.
+      *
+      * @implSpec Overrides must preserve the upload-time ordering.
+      * @return documents ordered from newest to oldest upload time
+      */
+    @Transactional(readOnly = true)
+    public List<DocumentResponse> list() {
+        return repository.findAllByOrderByUploadedAtDesc().stream()
+                .map(DocumentResponse::from)
+                .toList();
     }
 
-    String storageKey = UUID.randomUUID().toString();
-    String contentType = file.getContentType();
-    if (contentType == null || contentType.isBlank()) {
-      contentType = "application/octet-stream";
-    }
-
-    try {
-      s3Client.putObject(
-          PutObjectRequest.builder()
-              .bucket(bucket)
-              .key(storageKey)
-              .contentType(contentType)
-              .build(),
-          RequestBody.fromInputStream(file.getInputStream(), file.getSize()));
-    } catch (IOException exception) {
-      throw new IllegalStateException("Could not read uploaded document", exception);
-    }
-
-    Document document =
-        new Document(
-            name, normalizeTags(tags), originalFilename, contentType, file.getSize(), storageKey);
-    return DocumentResponse.from(repository.save(document));
-  }
-
-  @Transactional
-  public DocumentResponse update(UUID id, DocumentMetadataRequest request) {
-    Document document = findDocument(id);
-    document.updateMetadata(request.name(), normalizeTags(request.tags()));
-    return DocumentResponse.from(repository.save(document));
-  }
-
-  @Transactional(readOnly = true)
-  public DownloadedDocument download(UUID id) {
-    Document document = findDocument(id);
-    byte[] content =
-        s3Client.getObjectAsBytes(
-                GetObjectRequest.builder().bucket(bucket).key(document.getStorageKey()).build())
-            .asByteArray();
-    return new DownloadedDocument(document, content);
-  }
-
-  @Transactional
-  public void delete(UUID id) {
-    Document document = findDocument(id);
-    s3Client.deleteObject(
-        DeleteObjectRequest.builder().bucket(bucket).key(document.getStorageKey()).build());
-    repository.delete(document);
-  }
-
-  // Trims tags, drops blanks, and de-duplicates case-insensitively keeping the first spelling.
-  private static Set<String> normalizeTags(List<String> tags) {
-    Map<String, String> unique = new LinkedHashMap<>();
-    if (tags != null) {
-      for (String tag : tags) {
-        if (tag == null || tag.isBlank()) continue;
-        String trimmed = tag.trim();
-        if (trimmed.length() > 50) {
-          throw new ResponseStatusException(
-              HttpStatus.BAD_REQUEST, "Tags must be 50 characters or fewer");
+    /**
+      * Stores an uploaded file and its metadata.
+      *
+      * @implSpec Overrides must store both the file and its metadata.
+      * @param name display name for the document
+      * @param tags tags to associate with the document
+      * @param file uploaded content
+      * @return metadata for the saved document
+      */
+    @Transactional
+    public DocumentResponse upload(
+            final String name, final List<String> tags, final MultipartFile file) {
+        if (file.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a non-empty file");
         }
-        unique.putIfAbsent(trimmed.toLowerCase(Locale.ROOT), trimmed);
-      }
-    }
-    if (unique.size() > 20) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Use at most 20 tags");
-    }
-    return new LinkedHashSet<>(unique.values());
-  }
 
-  private Document findDocument(UUID id) {
-    return repository
-        .findById(id)
-        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Document not found"));
-  }
+        String originalFilename = file.getOriginalFilename();
+        if (originalFilename == null || originalFilename.isBlank()) {
+            originalFilename = "document";
+        } else {
+            originalFilename = originalFilename.replace('\\', '/');
+            originalFilename = originalFilename.substring(originalFilename.lastIndexOf('/') + 1);
+        }
 
-  public record DownloadedDocument(Document document, byte[] content) {}
+        String storageKey = UUID.randomUUID().toString();
+        String contentType = file.getContentType();
+        if (contentType == null || contentType.isBlank()) {
+            contentType = "application/octet-stream";
+        }
+
+        try {
+            s3Client.putObject(
+                    PutObjectRequest.builder()
+                            .bucket(bucket)
+                            .key(storageKey)
+                            .contentType(contentType)
+                            .build(),
+                    RequestBody.fromInputStream(file.getInputStream(), file.getSize()));
+        } catch (IOException exception) {
+            throw new IllegalStateException("Could not read uploaded document", exception);
+        }
+
+        Document document =
+                new Document(
+                        name,
+                        normalizeTags(tags),
+                        originalFilename,
+                        contentType,
+                        file.getSize(),
+                        storageKey);
+        return DocumentResponse.from(repository.save(document));
+    }
+
+    /**
+      * Updates a document's name and tags.
+      *
+      * @implSpec Overrides must persist both metadata values together.
+      * @param id identifier of the document to update
+      * @param request updated metadata
+      * @return updated document metadata
+      */
+    @Transactional
+    public DocumentResponse update(final UUID id, final DocumentMetadataRequest request) {
+        Document document = findDocument(id);
+        document.updateMetadata(request.name(), normalizeTags(request.tags()));
+        return DocumentResponse.from(repository.save(document));
+    }
+
+    /**
+      * Loads the content of a stored document.
+      *
+      * @implSpec Overrides must return the file associated with the requested document.
+      * @param id identifier of the document to download
+      * @return document metadata and file content
+      */
+    @Transactional(readOnly = true)
+    public DownloadedDocument download(final UUID id) {
+        Document document = findDocument(id);
+        byte[] content =
+                s3Client.getObjectAsBytes(
+                                GetObjectRequest.builder()
+                                        .bucket(bucket)
+                                        .key(document.getStorageKey())
+                                        .build())
+                        .asByteArray();
+        return new DownloadedDocument(document, content);
+    }
+
+    /**
+      * Deletes a document and its stored file.
+      *
+      * @implSpec Overrides must remove both the metadata and the stored file.
+      * @param id identifier of the document to delete
+      */
+    @Transactional
+    public void delete(final UUID id) {
+        Document document = findDocument(id);
+        s3Client.deleteObject(
+                DeleteObjectRequest.builder().bucket(bucket).key(document.getStorageKey()).build());
+        repository.delete(document);
+    }
+
+    /**
+      * Trims tags, drops blanks, and de-duplicates case-insensitively, keeping the first spelling.
+      *
+      * @param tags input tags
+      * @return normalized tags
+      */
+    private static Set<String> normalizeTags(final List<String> tags) {
+        Map<String, String> unique = new LinkedHashMap<>();
+        if (tags != null) {
+            for (String tag : tags) {
+                if (tag == null || tag.isBlank()) {
+                    continue;
+                }
+                String trimmed = tag.trim();
+                if (trimmed.length() > 50) {
+                    throw new ResponseStatusException(
+                            HttpStatus.BAD_REQUEST, "Tags must be 50 characters or fewer");
+                }
+                unique.putIfAbsent(trimmed.toLowerCase(Locale.ROOT), trimmed);
+            }
+        }
+        if (unique.size() > 20) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Use at most 20 tags");
+        }
+        return new LinkedHashSet<>(unique.values());
+    }
+
+    private Document findDocument(final UUID id) {
+        return repository
+                .findById(id)
+                .orElseThrow(
+                        () ->
+                                new ResponseStatusException(
+                                        HttpStatus.NOT_FOUND, "Document not found"));
+    }
+
+    /**
+      * Document and bytes returned by a download operation.
+      *
+      * @param document downloaded document metadata
+      * @param content downloaded file bytes
+      */
+    public record DownloadedDocument(Document document, byte[] content) {
+    }
 }
