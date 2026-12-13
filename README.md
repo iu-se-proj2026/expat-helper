@@ -38,6 +38,10 @@ npm run dev
 Open the Vite URL shown in the terminal. It proxies `/api` requests to the backend.
 The dev container installs frontend dependencies automatically on creation and forwards Vite's default port, `5173`.
 
+## Backend checks
+
+With Java 25 installed, run `mvn -f backend/pom.xml verify` to test the backend and run Checkstyle, SpotBugs, and JaCoCo. The build workflow runs these checks separately so it can include available results in the job summary even if a check fails. Reports are uploaded as the `analysis-reports` artifact.
+
 ## API
 
 | Method | Endpoint | Purpose |
