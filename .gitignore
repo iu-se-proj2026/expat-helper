@@ -4,3 +4,4 @@ dist/
 .env
 /.devcontainer/devcontainer-lock.json
 /.vscode
+/.scannerwork
